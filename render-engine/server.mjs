@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+const controlHtml=readFileSync(new URL('./control.html',import.meta.url));
 import { startGateway } from './irc-gateway.mjs';
 import { probeIRC } from './irc-probe.mjs';
 import http from 'node:http';
@@ -13,6 +15,12 @@ const server=http.createServer(async (req,res)=>{
  res.setHeader('Cache-Control','no-store');
  res.setHeader('X-Content-Type-Options','nosniff');
  const path=req.url.split('?')[0];
+ if(path==='/control'&&req.method==='GET'){
+ res.setHeader('Content-Type','text/html; charset=utf-8');
+ res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+ res.setHeader('Referrer-Policy','no-referrer');
+ return res.end(controlHtml);
+ }
  if(req.method!=='GET'&&!(req.method==='POST'&&path==='/api/private/send')){res.writeHead(405,{'Allow':'GET'});return res.end(JSON.stringify({error:'Method not allowed'}));}
  if(['/api/private/status','/api/private/events','/api/private/users','/api/private/send'].includes(path)){
  const key=process.env.ENGINE_API_KEY;
@@ -36,9 +44,9 @@ const server=http.createServer(async (req,res)=>{
  return res.end(JSON.stringify(gateway.events(Number(raw))));
  }
  if(path==='/api/private/users'){const {state,channel,users,userCount}=gateway.status();return res.end(JSON.stringify({state,channel,users,userCount}));}
- return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.5.0',uptimeSeconds:Math.floor((Date.now()-started)/1000),irc:gateway.status(),metadata:false,ircProbe:probe}));
+ return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.6.0',uptimeSeconds:Math.floor((Date.now()-started)/1000),irc:gateway.status(),sendEnabled:process.env.IRC_SEND_ENABLED==='true',metadata:false,ircProbe:probe}));
  }
- if(['/','/health','/api/status'].includes(path))return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.5.0',status:'online',uptimeSeconds:Math.floor((Date.now()-started)/1000),features:{health:true,irc:true,metadata:false},ircState:gateway.status().state}));
+ if(['/','/health','/api/status'].includes(path))return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.6.0',status:'online',uptimeSeconds:Math.floor((Date.now()-started)/1000),features:{health:true,irc:true,metadata:false},ircState:gateway.status().state}));
  res.writeHead(404);res.end(JSON.stringify({error:'Not found'}));
 });
 server.requestTimeout=10000;
