@@ -1,7 +1,10 @@
+import { probeIRC } from './irc-probe.mjs';
 import http from 'node:http';
 import { timingSafeEqual, createHash } from 'node:crypto';
 const digest=v=>createHash('sha256').update(v).digest();
 const started=Date.now();
+let probe={status:'pending'};
+probeIRC().then(result=>{probe=result;console.log('IRC_TLS_PROBE '+JSON.stringify(result));});
 const server=http.createServer((req,res)=>{
  res.setHeader('Content-Type','application/json; charset=utf-8');
  res.setHeader('Cache-Control','no-store');
@@ -12,9 +15,9 @@ const server=http.createServer((req,res)=>{
  const key=process.env.ENGINE_API_KEY;
  if(!key||key.length<32){res.writeHead(503);return res.end(JSON.stringify({error:'API not configured'}));}
  if(!timingSafeEqual(digest(req.headers.authorization||''),digest('Bearer '+key))){res.writeHead(401);return res.end(JSON.stringify({error:'Unauthorized'}));}
- return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.1.0',uptimeSeconds:Math.floor((Date.now()-started)/1000),irc:false,metadata:false}));
+ return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.2.0',uptimeSeconds:Math.floor((Date.now()-started)/1000),irc:false,metadata:false,ircProbe:probe}));
  }
- if(['/','/health','/api/status'].includes(path))return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.1.0',status:'online',uptimeSeconds:Math.floor((Date.now()-started)/1000),features:{health:true,irc:false,metadata:false}}));
+ if(['/','/health','/api/status'].includes(path))return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.2.0',status:'online',uptimeSeconds:Math.floor((Date.now()-started)/1000),features:{health:true,irc:false,metadata:false}}));
  res.writeHead(404);res.end(JSON.stringify({error:'Not found'}));
 });
 server.requestTimeout=10000;
