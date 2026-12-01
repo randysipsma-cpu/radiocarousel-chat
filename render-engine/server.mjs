@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+const chatHtml=readFileSync(new URL('./chat.html',import.meta.url));
 const controlHtml=readFileSync(new URL('./control.html',import.meta.url));
 import { startAdditionalGateways } from './irc-profiles.mjs';
 import { startGateway } from './irc-gateway.mjs';
@@ -18,11 +19,11 @@ const server=http.createServer(async (req,res)=>{
  res.setHeader('Cache-Control','no-store');
  res.setHeader('X-Content-Type-Options','nosniff');
  const path=req.url.split('?')[0];
- if(path==='/control'&&req.method==='GET'){
+ if(['/control','/chat'].includes(path)&&req.method==='GET'){
  res.setHeader('Content-Type','text/html; charset=utf-8');
  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
  res.setHeader('Referrer-Policy','no-referrer');
- return res.end(controlHtml);
+ return res.end(path==='/chat'?chatHtml:controlHtml);
  }
  if(req.method!=='GET'&&!(req.method==='POST'&&['/api/private/send','/api/private/nick'].includes(path))){res.writeHead(405,{'Allow':'GET'});return res.end(JSON.stringify({error:'Method not allowed'}));}
  if(['/api/private/status','/api/private/events','/api/private/users','/api/private/send','/api/private/nick'].includes(path)){
@@ -47,9 +48,9 @@ const server=http.createServer(async (req,res)=>{
  return res.end(JSON.stringify(gateway.events(Number(raw))));
  }
  if(path==='/api/private/users'){const {state,channel,users,userCount}=gateway.status();return res.end(JSON.stringify({state,channel,users,userCount}));}
- return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.8.0',uptimeSeconds:Math.floor((Date.now()-started)/1000),irc:gateway.status(),profiles:extra.gateways.map(g=>g.status()),profileError:extra.error,privateEnabled:process.env.IRC_PRIVATE_ENABLED==='true',sendEnabled:process.env.IRC_SEND_ENABLED==='true',metadata:false,ircProbe:probe}));
+ return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.9.0',uptimeSeconds:Math.floor((Date.now()-started)/1000),irc:gateway.status(),profiles:extra.gateways.map(g=>g.status()),profileError:extra.error,privateEnabled:process.env.IRC_PRIVATE_ENABLED==='true',sendEnabled:process.env.IRC_SEND_ENABLED==='true',metadata:false,ircProbe:probe}));
  }
- if(['/','/health','/api/status'].includes(path))return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.8.0',status:'online',uptimeSeconds:Math.floor((Date.now()-started)/1000),features:{health:true,irc:true,metadata:false},ircState:gateway.status().state}));
+ if(['/','/health','/api/status'].includes(path))return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.9.0',status:'online',uptimeSeconds:Math.floor((Date.now()-started)/1000),features:{health:true,irc:true,metadata:false},ircState:gateway.status().state}));
  res.writeHead(404);res.end(JSON.stringify({error:'Not found'}));
 });
 server.requestTimeout=10000;
