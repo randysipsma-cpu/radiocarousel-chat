@@ -9,7 +9,7 @@ import { startAdditionalGateways } from './irc-profiles.mjs';
 import { startGateway } from './irc-gateway.mjs';
 import { probeIRC } from './irc-probe.mjs';
 import { createMonitor } from './monitor.mjs';
-import { createRadio } from './radio.mjs';
+import { createRadio, djFromTopic } from './radio.mjs';
 const radio=createRadio();radio.refresh();setInterval(()=>radio.refresh(),30000).unref();
 const radioHtml=readFileSync(new URL('./radio.html',import.meta.url));
 import http from 'node:http';
@@ -30,7 +30,7 @@ const server=http.createServer(async (req,res)=>{
  res.setHeader('X-Content-Type-Options','nosniff');
  const path=req.url.split('?')[0];
  if(req.method==='GET'&&['/premium.css','/premium.js'].includes(path)){res.setHeader('Content-Type',path.endsWith('.css')?'text/css; charset=utf-8':'application/javascript; charset=utf-8');return res.end(path.endsWith('.css')?premiumCss:premiumJs);}
- if(path==='/app'&&req.method==='GET'){res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-src 'self'; media-src https://cast.accessweb.be:3245; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");return res.end(appHtml);}
+ if(path==='/app'&&req.method==='GET'){res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://itunes.apple.com; img-src https://*.mzstatic.com; frame-src 'self'; media-src https://cast.accessweb.be:3245; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");return res.end(appHtml);}
  if(['/control','/chat','/radio','/accounts'].includes(path)&&req.method==='GET'){
  res.setHeader('Content-Type','text/html; charset=utf-8');
  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://itunes.apple.com; media-src https://cast.accessweb.be:3245; img-src https://*.mzstatic.com; frame-ancestors 'self'; base-uri 'none'; form-action 'none'");
@@ -70,7 +70,7 @@ const server=http.createServer(async (req,res)=>{
  res.writeHead(result.status);return res.end(JSON.stringify(result));
  }catch{if(!res.headersSent)res.writeHead(400);return res.end(JSON.stringify({error:'Invalid request'}));}
  }
- if(path==='/api/private/radio')return res.end(JSON.stringify(radio.status()));
+ if(path==='/api/private/radio'){const d=radio.status(),dj=djFromTopic(gateway.status().topic);return res.end(JSON.stringify({...d,current:{...d.current,dj:dj||d.current?.dj||'',djSource:dj?'irc-topic':d.current?.dj?'stream':null}}));}
  if(path==='/api/private/report')return res.end(JSON.stringify(monitor.report()));
  if(path==='/api/private/events'){
  const raw=new URL(req.url,'http://localhost').searchParams.get('after')||'0';
