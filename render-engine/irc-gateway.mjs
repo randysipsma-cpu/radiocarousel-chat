@@ -1,11 +1,12 @@
 import tls from 'node:tls';
 import { randomUUID } from 'node:crypto';
-export function startGateway(){
- const host='irc.chattersnet.nl', channel='#radiocarousel';
- const configuredNick=process.env.IRC_NICKNAME||'Randy_Mobiel';
+export function startGateway(profile={}){
+ const host=profile.host||'irc.chattersnet.nl', channel=profile.channel||'#radiocarousel';
+ const primary=host==='irc.chattersnet.nl'&&channel==='#radiocarousel';
+ const configuredNick=profile.nick||process.env.IRC_NICKNAME||'Randy_Mobiel';
  let nick=/^[A-Za-z_][A-Za-z0-9_-]{0,19}$/.test(configuredNick)?configuredNick:'Randy_Mobiel', requestedNick=null, nickTimer=null;
- const nsPassword=process.env.IRC_NICKSERV_PASSWORD||'';
- const nsAccount=process.env.IRC_NICKSERV_ACCOUNT||'';
+ const nsPassword=primary?(process.env.IRC_NICKSERV_PASSWORD||''):'';
+ const nsAccount=primary?(process.env.IRC_NICKSERV_ACCOUNT||''):'';
  const nsValid=!!nsPassword && /^[^\s\x00-\x1f\x7f]{1,200}$/.test(nsPassword) && (!nsAccount||/^[A-Za-z0-9_-]{1,40}$/.test(nsAccount));
  let nickServState=nsPassword?(nsValid?'waiting':'invalid_configuration'):'disabled';
  let state='connecting', attempts=0, lastError=null, received=0, users=new Set(), pending=null, retry=null, socket, stopped=false;
@@ -67,11 +68,11 @@ export function startGateway(){
  if(value===nick)return {status:200,ok:true};
  requestedNick=value;socket.write('NICK '+value+'\r\n');nickTimer=setTimeout(()=>{requestedNick=null;lastError='Nickname confirmation timeout';},15000);return {status:202,ok:true};
  },sendMessage:(message)=>{
- if(process.env.IRC_SEND_ENABLED!=='true')return {ok:false,status:403,error:'Sending disabled'};
+ if(!primary||process.env.IRC_SEND_ENABLED!=='true')return {ok:false,status:403,error:'Sending disabled'};
  if(typeof message!=='string'||!message.trim()||/[\x00-\x1f\x7f]/.test(message)||Buffer.byteLength(message)>350)return {ok:false,status:400,error:'Invalid message'};
  if(state!=='joined'||!socket||socket.destroyed||!socket.writable)return {ok:false,status:503,error:'IRC unavailable'};
  if(Date.now()-lastSend<3000)return {ok:false,status:429,error:'Rate limit'};
  if(socket.writableLength>4096)return {ok:false,status:503,error:'IRC busy'};
  lastSend=Date.now();socket.write('PRIVMSG '+channel+' :'+message+'\r\n');sent++;return {ok:true,status:202};
- },events:(after=0)=>({epoch,oldest:events[0]?.seq??seq+1,latest:seq,events:events.filter(e=>e.seq>after)}),status:()=>({sent,lastConnected,lastDisconnected,lastMessage,reconnects,bufferSize:events.length,state,channel,nick,requestedNick,nickServState,configuredNick,received,userCount:users.size,users:[...users].sort(),lastError,attempts}),stop:()=>{stopped=true;clearTimeout(retry);socket?.destroy();state='stopped';}};
+ },events:(after=0)=>({epoch,oldest:events[0]?.seq??seq+1,latest:seq,events:events.filter(e=>e.seq>after)}),status:()=>({sent,lastConnected,lastDisconnected,lastMessage,reconnects,bufferSize:events.length,state,host,channel,nick,requestedNick,nickServState,configuredNick,received,userCount:users.size,users:[...users].sort(),lastError,attempts}),stop:()=>{stopped=true;clearTimeout(retry);socket?.destroy();state='stopped';}};
 }
