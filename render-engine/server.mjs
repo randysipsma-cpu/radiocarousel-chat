@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs';
+const premiumCss=readFileSync(new URL('./premium.css',import.meta.url));
+const premiumJs=readFileSync(new URL('./premium.js',import.meta.url));
 const accountsHtml=readFileSync(new URL('./accounts.html',import.meta.url));
 const chatHtml=readFileSync(new URL('./chat.html',import.meta.url));
 const controlHtml=readFileSync(new URL('./control.html',import.meta.url));
@@ -26,11 +28,13 @@ const server=http.createServer(async (req,res)=>{
  res.setHeader('Cache-Control','no-store');
  res.setHeader('X-Content-Type-Options','nosniff');
  const path=req.url.split('?')[0];
+ if(req.method==='GET'&&['/premium.css','/premium.js'].includes(path)){res.setHeader('Content-Type',path.endsWith('.css')?'text/css; charset=utf-8':'application/javascript; charset=utf-8');return res.end(path.endsWith('.css')?premiumCss:premiumJs);}
  if(['/control','/chat','/radio','/accounts'].includes(path)&&req.method==='GET'){
  res.setHeader('Content-Type','text/html; charset=utf-8');
- res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://itunes.apple.com; media-src https://cast.accessweb.be:3245; img-src https://*.mzstatic.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+ res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://itunes.apple.com; media-src https://cast.accessweb.be:3245; img-src https://*.mzstatic.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
  res.setHeader('Referrer-Policy','no-referrer');
- return res.end(path==='/accounts'?accountsHtml:path==='/radio'?radioHtml:path==='/chat'?chatHtml:controlHtml);
+ const html=(path==='/accounts'?accountsHtml:path==='/radio'?radioHtml:path==='/chat'?chatHtml:controlHtml).toString();
+ return res.end(html.replace('</style>','</style><link rel="stylesheet" href="/premium.css">').replace('</html>','<script src="/premium.js"></script></html>'));
  }
  if(['/api/session/login','/api/session/logout'].includes(path)){
  if(req.method!=='POST'||!sameOrigin(req)){res.writeHead(403);return res.end(JSON.stringify({error:'Forbidden'}));}
@@ -72,9 +76,9 @@ const server=http.createServer(async (req,res)=>{
  return res.end(JSON.stringify(gateway.events(Number(raw))));
  }
  if(path==='/api/private/users'){const {state,channel,users,userCount}=gateway.status();return res.end(JSON.stringify({state,channel,users,userCount}));}
- return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'3.0.0',uptimeSeconds:Math.floor((Date.now()-started)/1000),irc:gateway.status(),profiles:extra.gateways.map(g=>g.status()),profileError:extra.error,privateEnabled:process.env.IRC_PRIVATE_ENABLED==='true',sendEnabled:process.env.IRC_SEND_ENABLED==='true',metadata:true,ircProbe:probe}));
+ return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'3.1.0',uptimeSeconds:Math.floor((Date.now()-started)/1000),irc:gateway.status(),profiles:extra.gateways.map(g=>g.status()),profileError:extra.error,privateEnabled:process.env.IRC_PRIVATE_ENABLED==='true',sendEnabled:process.env.IRC_SEND_ENABLED==='true',metadata:true,ircProbe:probe}));
  }
- if(['/','/health','/api/status'].includes(path))return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'3.0.0',status:'online',uptimeSeconds:Math.floor((Date.now()-started)/1000),features:{health:true,irc:true,metadata:true},ircState:gateway.status().state}));
+ if(['/','/health','/api/status'].includes(path))return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'3.1.0',status:'online',uptimeSeconds:Math.floor((Date.now()-started)/1000),features:{health:true,irc:true,metadata:true},ircState:gateway.status().state}));
  res.writeHead(404);res.end(JSON.stringify({error:'Not found'}));
 });
 server.requestTimeout=10000;
