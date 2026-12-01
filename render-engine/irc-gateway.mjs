@@ -4,6 +4,10 @@ export function startGateway(){
  const host='irc.chattersnet.nl', channel='#radiocarousel';
  const configuredNick=process.env.IRC_NICKNAME||'Randy_Mobiel';
  let nick=/^[A-Za-z_][A-Za-z0-9_-]{0,19}$/.test(configuredNick)?configuredNick:'Randy_Mobiel', requestedNick=null, nickTimer=null;
+ const nsPassword=process.env.IRC_NICKSERV_PASSWORD||'';
+ const nsAccount=process.env.IRC_NICKSERV_ACCOUNT||'';
+ const nsValid=!!nsPassword && /^[^\s\x00-\x1f\x7f]{1,200}$/.test(nsPassword) && (!nsAccount||/^[A-Za-z0-9_-]{1,40}$/.test(nsAccount));
+ let nickServState=nsPassword?(nsValid?'waiting':'invalid_configuration'):'disabled';
  let state='connecting', attempts=0, lastError=null, received=0, users=new Set(), pending=null, retry=null, socket, stopped=false;
  const epoch=randomUUID(), events=[], seen=new Set();
  let lastSend=0, sent=0;
@@ -20,7 +24,7 @@ export function startGateway(){
  const remove=n=>{for(const u of users)if(same(u,n))users.delete(u);if(pending)for(const u of pending)if(same(u,n))pending.delete(u);};
  function connect(){
  if(stopped)return;
- state='connecting'; users.clear();pending=null;
+ state='connecting'; nickServState=nsPassword?(nsValid?'waiting':'invalid_configuration'):'disabled'; users.clear();pending=null;
  let buffer='', registered=false, joined=false;
  socket=tls.connect({host,port:6697,servername:host,rejectUnauthorized:true});
  const s=socket;
@@ -40,7 +44,7 @@ export function startGateway(){
  const raw=tagEnd>0?line.slice(tagEnd+1):line;
  const m=raw.match(/^(?::([^ ]+) )?([^ ]+)(?: (.*))?$/);if(!m)continue;
  const [,prefix,cmd,rest='']=m;const args=rest.split(' ');const who=(prefix||'').split('!')[0];
- if(cmd==='001'&&!registered){registered=true;send('JOIN '+channel);}
+ if(cmd==='001'&&!registered){registered=true;if(nsValid){send('PRIVMSG NickServ :IDENTIFY '+(nsAccount?nsAccount+' ':'')+nsPassword);nickServState='submitted_unverified';}send('JOIN '+channel);}
  if(cmd==='JOIN'&&same(args[0].replace(/^:/,''),channel)){users.add(who);if(joined)record('join',who);if(pending)pending.add(who);if(same(who,nick)){joined=true;lastConnected=new Date().toISOString();state='joined';attempts=0;lastError=null;clearTimeout(deadline);console.log('IRC_GATEWAY_JOINED '+channel);}}
  if(cmd==='353'&&same(args[2],channel)){pending??=new Set();for(const n of rest.split(' :').slice(1).join(' :').split(' ')){const clean=n.replace(/^[@+%&~]+/,'');if(clean&&pending.size<5000)pending.add(clean);}}
  if(cmd==='366'&&same(args[1],channel)&&pending){users=pending;pending=null;}
@@ -69,5 +73,5 @@ export function startGateway(){
  if(Date.now()-lastSend<3000)return {ok:false,status:429,error:'Rate limit'};
  if(socket.writableLength>4096)return {ok:false,status:503,error:'IRC busy'};
  lastSend=Date.now();socket.write('PRIVMSG '+channel+' :'+message+'\r\n');sent++;return {ok:true,status:202};
- },events:(after=0)=>({epoch,oldest:events[0]?.seq??seq+1,latest:seq,events:events.filter(e=>e.seq>after)}),status:()=>({sent,lastConnected,lastDisconnected,lastMessage,reconnects,bufferSize:events.length,state,channel,nick,requestedNick,received,userCount:users.size,users:[...users].sort(),lastError,attempts}),stop:()=>{stopped=true;clearTimeout(retry);socket?.destroy();state='stopped';}};
+ },events:(after=0)=>({epoch,oldest:events[0]?.seq??seq+1,latest:seq,events:events.filter(e=>e.seq>after)}),status:()=>({sent,lastConnected,lastDisconnected,lastMessage,reconnects,bufferSize:events.length,state,channel,nick,requestedNick,nickServState,configuredNick,received,userCount:users.size,users:[...users].sort(),lastError,attempts}),stop:()=>{stopped=true;clearTimeout(retry);socket?.destroy();state='stopped';}};
 }
