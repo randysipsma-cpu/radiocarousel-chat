@@ -2,7 +2,8 @@ import tls from 'node:tls';
 import { randomUUID } from 'node:crypto';
 export function startGateway(){
  const host='irc.chattersnet.nl', channel='#radiocarousel';
- let nick='Randy_Mobiel', requestedNick=null, nickTimer=null;
+ const configuredNick=process.env.IRC_NICKNAME||'Randy_Mobiel';
+ let nick=/^[A-Za-z_][A-Za-z0-9_-]{0,19}$/.test(configuredNick)?configuredNick:'Randy_Mobiel', requestedNick=null, nickTimer=null;
  let state='connecting', attempts=0, lastError=null, received=0, users=new Set(), pending=null, retry=null, socket, stopped=false;
  const epoch=randomUUID(), events=[], seen=new Set();
  let lastSend=0, sent=0;
