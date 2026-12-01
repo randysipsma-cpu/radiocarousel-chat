@@ -9,8 +9,7 @@ import { createRadio } from './radio.mjs';
 const radio=createRadio();radio.refresh();setInterval(()=>radio.refresh(),30000).unref();
 const radioHtml=readFileSync(new URL('./radio.html',import.meta.url));
 import http from 'node:http';
-import { timingSafeEqual, createHash } from 'node:crypto';
-const digest=v=>createHash('sha256').update(v).digest();
+import { authorize, allowed } from './auth.mjs';
 const started=Date.now();
 let gateway=startGateway();
 const monitor=createMonitor();monitor.sample(gateway.status());setInterval(()=>monitor.sample(gateway.status()),60000).unref();
@@ -34,7 +33,9 @@ const server=http.createServer(async (req,res)=>{
  if(['/api/private/status','/api/private/events','/api/private/users','/api/private/report','/api/private/radio','/api/private/send','/api/private/nick','/api/private/connection'].includes(path)){
  const key=process.env.ENGINE_API_KEY;
  if(!key||key.length<32){res.writeHead(503);return res.end(JSON.stringify({error:'API not configured'}));}
- if(!timingSafeEqual(digest(req.headers.authorization||''),digest('Bearer '+key))){res.writeHead(401);return res.end(JSON.stringify({error:'Unauthorized'}));}
+ const actor=authorize(req.headers.authorization,key,process.env.ENGINE_ACCOUNTS);
+ if(!actor){res.writeHead(401);return res.end(JSON.stringify({error:'Unauthorized'}));}
+ if(!allowed(actor.role,path)){res.writeHead(403);return res.end(JSON.stringify({error:'Insufficient permissions'}));}
  if(['/api/private/send','/api/private/nick','/api/private/connection'].includes(path)){
  if(req.method!=='POST'){res.writeHead(405,{'Allow':'POST'});return res.end(JSON.stringify({error:'Method not allowed'}));}
  if(path==='/api/private/send'&&process.env.IRC_SEND_ENABLED!=='true'){res.writeHead(403);return res.end(JSON.stringify({error:'Sending disabled'}));}
@@ -56,9 +57,9 @@ const server=http.createServer(async (req,res)=>{
  return res.end(JSON.stringify(gateway.events(Number(raw))));
  }
  if(path==='/api/private/users'){const {state,channel,users,userCount}=gateway.status();return res.end(JSON.stringify({state,channel,users,userCount}));}
- return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'2.1.0',uptimeSeconds:Math.floor((Date.now()-started)/1000),irc:gateway.status(),profiles:extra.gateways.map(g=>g.status()),profileError:extra.error,privateEnabled:process.env.IRC_PRIVATE_ENABLED==='true',sendEnabled:process.env.IRC_SEND_ENABLED==='true',metadata:true,ircProbe:probe}));
+ return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'2.2.0',uptimeSeconds:Math.floor((Date.now()-started)/1000),irc:gateway.status(),profiles:extra.gateways.map(g=>g.status()),profileError:extra.error,privateEnabled:process.env.IRC_PRIVATE_ENABLED==='true',sendEnabled:process.env.IRC_SEND_ENABLED==='true',metadata:true,ircProbe:probe}));
  }
- if(['/','/health','/api/status'].includes(path))return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'2.1.0',status:'online',uptimeSeconds:Math.floor((Date.now()-started)/1000),features:{health:true,irc:true,metadata:true},ircState:gateway.status().state}));
+ if(['/','/health','/api/status'].includes(path))return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'2.2.0',status:'online',uptimeSeconds:Math.floor((Date.now()-started)/1000),features:{health:true,irc:true,metadata:true},ircState:gateway.status().state}));
  res.writeHead(404);res.end(JSON.stringify({error:'Not found'}));
 });
 server.requestTimeout=10000;
