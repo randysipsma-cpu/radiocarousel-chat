@@ -37,7 +37,7 @@ const server=http.createServer(async (req,res)=>{
  let size=0;const chunks=[];
  for await(const chunk of req){size+=chunk.length;if(size>2048){res.writeHead(413);res.end(JSON.stringify({error:'Body too large'}));return;}chunks.push(chunk);}
  const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
- const result=path==='/api/private/nick'?gateway.changeNick(body?.nick):gateway.sendMessage(body?.message);
+ const result=path==='/api/private/nick'?gateway.changeNick(body?.nick):gateway.sendMessage(body?.message,body?.target);
  res.writeHead(result.status);return res.end(JSON.stringify(result));
  }catch{if(!res.headersSent)res.writeHead(400);return res.end(JSON.stringify({error:'Invalid request'}));}
  }
@@ -47,9 +47,9 @@ const server=http.createServer(async (req,res)=>{
  return res.end(JSON.stringify(gateway.events(Number(raw))));
  }
  if(path==='/api/private/users'){const {state,channel,users,userCount}=gateway.status();return res.end(JSON.stringify({state,channel,users,userCount}));}
- return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.7.0',uptimeSeconds:Math.floor((Date.now()-started)/1000),irc:gateway.status(),profiles:extra.gateways.map(g=>g.status()),profileError:extra.error,sendEnabled:process.env.IRC_SEND_ENABLED==='true',metadata:false,ircProbe:probe}));
+ return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.8.0',uptimeSeconds:Math.floor((Date.now()-started)/1000),irc:gateway.status(),profiles:extra.gateways.map(g=>g.status()),profileError:extra.error,privateEnabled:process.env.IRC_PRIVATE_ENABLED==='true',sendEnabled:process.env.IRC_SEND_ENABLED==='true',metadata:false,ircProbe:probe}));
  }
- if(['/','/health','/api/status'].includes(path))return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.7.0',status:'online',uptimeSeconds:Math.floor((Date.now()-started)/1000),features:{health:true,irc:true,metadata:false},ircState:gateway.status().state}));
+ if(['/','/health','/api/status'].includes(path))return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.8.0',status:'online',uptimeSeconds:Math.floor((Date.now()-started)/1000),features:{health:true,irc:true,metadata:false},ircState:gateway.status().state}));
  res.writeHead(404);res.end(JSON.stringify({error:'Not found'}));
 });
 server.requestTimeout=10000;
