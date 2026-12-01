@@ -4,11 +4,13 @@ const controlHtml=readFileSync(new URL('./control.html',import.meta.url));
 import { startAdditionalGateways } from './irc-profiles.mjs';
 import { startGateway } from './irc-gateway.mjs';
 import { probeIRC } from './irc-probe.mjs';
+import { createMonitor } from './monitor.mjs';
 import http from 'node:http';
 import { timingSafeEqual, createHash } from 'node:crypto';
 const digest=v=>createHash('sha256').update(v).digest();
 const started=Date.now();
-const gateway=startGateway();
+let gateway=startGateway();
+const monitor=createMonitor();monitor.sample(gateway.status());setInterval(()=>monitor.sample(gateway.status()),60000).unref();
 const extra=startAdditionalGateways(process.env.IRC_EXTRA_PROFILES);
 
 process.once('SIGTERM',()=>{gateway.stop();for(const g of extra.gateways)g.stop();process.exit(0);});
@@ -25,12 +27,12 @@ const server=http.createServer(async (req,res)=>{
  res.setHeader('Referrer-Policy','no-referrer');
  return res.end(path==='/chat'?chatHtml:controlHtml);
  }
- if(req.method!=='GET'&&!(req.method==='POST'&&['/api/private/send','/api/private/nick'].includes(path))){res.writeHead(405,{'Allow':'GET'});return res.end(JSON.stringify({error:'Method not allowed'}));}
- if(['/api/private/status','/api/private/events','/api/private/users','/api/private/send','/api/private/nick'].includes(path)){
+ if(req.method!=='GET'&&!(req.method==='POST'&&['/api/private/send','/api/private/nick','/api/private/connection'].includes(path))){res.writeHead(405,{'Allow':'GET'});return res.end(JSON.stringify({error:'Method not allowed'}));}
+ if(['/api/private/status','/api/private/events','/api/private/users','/api/private/report','/api/private/send','/api/private/nick','/api/private/connection'].includes(path)){
  const key=process.env.ENGINE_API_KEY;
  if(!key||key.length<32){res.writeHead(503);return res.end(JSON.stringify({error:'API not configured'}));}
  if(!timingSafeEqual(digest(req.headers.authorization||''),digest('Bearer '+key))){res.writeHead(401);return res.end(JSON.stringify({error:'Unauthorized'}));}
- if(['/api/private/send','/api/private/nick'].includes(path)){
+ if(['/api/private/send','/api/private/nick','/api/private/connection'].includes(path)){
  if(req.method!=='POST'){res.writeHead(405,{'Allow':'POST'});return res.end(JSON.stringify({error:'Method not allowed'}));}
  if(path==='/api/private/send'&&process.env.IRC_SEND_ENABLED!=='true'){res.writeHead(403);return res.end(JSON.stringify({error:'Sending disabled'}));}
  if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')){res.writeHead(415);return res.end(JSON.stringify({error:'JSON required'}));}
@@ -38,19 +40,21 @@ const server=http.createServer(async (req,res)=>{
  let size=0;const chunks=[];
  for await(const chunk of req){size+=chunk.length;if(size>2048){res.writeHead(413);res.end(JSON.stringify({error:'Body too large'}));return;}chunks.push(chunk);}
  const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+ if(path==='/api/private/connection'){if(!['connect','disconnect'].includes(body?.action)){res.writeHead(400);return res.end(JSON.stringify({error:'Invalid action'}));}if(body.action==='disconnect')gateway.stop();else if(gateway.status().state==='stopped')gateway=startGateway();monitor.log(body.action,gateway.status().state);monitor.sample(gateway.status());return res.end(JSON.stringify({ok:true,state:gateway.status().state}));}
  const result=path==='/api/private/nick'?gateway.changeNick(body?.nick):gateway.sendMessage(body?.message,body?.target);
  res.writeHead(result.status);return res.end(JSON.stringify(result));
  }catch{if(!res.headersSent)res.writeHead(400);return res.end(JSON.stringify({error:'Invalid request'}));}
  }
+ if(path==='/api/private/report')return res.end(JSON.stringify(monitor.report()));
  if(path==='/api/private/events'){
  const raw=new URL(req.url,'http://localhost').searchParams.get('after')||'0';
  if(!/^\d{1,15}$/.test(raw)){res.writeHead(400);return res.end(JSON.stringify({error:'Invalid cursor'}));}
  return res.end(JSON.stringify(gateway.events(Number(raw))));
  }
  if(path==='/api/private/users'){const {state,channel,users,userCount}=gateway.status();return res.end(JSON.stringify({state,channel,users,userCount}));}
- return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.9.0',uptimeSeconds:Math.floor((Date.now()-started)/1000),irc:gateway.status(),profiles:extra.gateways.map(g=>g.status()),profileError:extra.error,privateEnabled:process.env.IRC_PRIVATE_ENABLED==='true',sendEnabled:process.env.IRC_SEND_ENABLED==='true',metadata:false,ircProbe:probe}));
+ return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'2.0.0',uptimeSeconds:Math.floor((Date.now()-started)/1000),irc:gateway.status(),profiles:extra.gateways.map(g=>g.status()),profileError:extra.error,privateEnabled:process.env.IRC_PRIVATE_ENABLED==='true',sendEnabled:process.env.IRC_SEND_ENABLED==='true',metadata:false,ircProbe:probe}));
  }
- if(['/','/health','/api/status'].includes(path))return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.9.0',status:'online',uptimeSeconds:Math.floor((Date.now()-started)/1000),features:{health:true,irc:true,metadata:false},ircState:gateway.status().state}));
+ if(['/','/health','/api/status'].includes(path))return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'2.0.0',status:'online',uptimeSeconds:Math.floor((Date.now()-started)/1000),features:{health:true,irc:true,metadata:false},ircState:gateway.status().state}));
  res.writeHead(404);res.end(JSON.stringify({error:'Not found'}));
 });
 server.requestTimeout=10000;
