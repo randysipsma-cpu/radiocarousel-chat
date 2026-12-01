@@ -1,4 +1,8 @@
 import { readFileSync } from 'node:fs';
+import {createPush} from './push.mjs';
+const sw=readFileSync(new URL('./sw.js',import.meta.url));
+let webpush;try{if(process.env.VAPID_PUBLIC_KEY&&process.env.VAPID_PRIVATE_KEY){webpush=(await import('web-push')).default;webpush.setVapidDetails('https://radiocarousel-engine.onrender.com',process.env.VAPID_PUBLIC_KEY,process.env.VAPID_PRIVATE_KEY)}}catch{webpush=null}
+const push=createPush({enabled:!!webpush,publicKey:process.env.VAPID_PUBLIC_KEY||'',send:(s,p)=>webpush.sendNotification(s,p,{TTL:120,timeout:10000})});
 const appHtml=readFileSync(new URL('./app.html',import.meta.url));
 const premiumCss=readFileSync(new URL('./premium.css',import.meta.url));
 const premiumJs=readFileSync(new URL('./premium.js',import.meta.url));
@@ -18,6 +22,7 @@ import {createSessions,sameOrigin} from './sessions.mjs';
 const sessions=createSessions();
 const started=Date.now();
 let gateway=startGateway();
+let pushEpoch='',pushSeq=0;setInterval(()=>{const d=gateway.events(0);if(d.epoch!==pushEpoch){pushEpoch=d.epoch;pushSeq=d.latest;return}const fresh=d.events.filter(e=>e.seq>pushSeq);pushSeq=d.latest;for(const e of fresh)void push.event(e,gateway.status().nick)},2000).unref();
 const monitor=createMonitor();monitor.sample(gateway.status());setInterval(()=>monitor.sample(gateway.status()),60000).unref();
 const extra=startAdditionalGateways(process.env.IRC_EXTRA_PROFILES);
 
@@ -29,6 +34,8 @@ const server=http.createServer(async (req,res)=>{
  res.setHeader('Cache-Control','no-store');
  res.setHeader('X-Content-Type-Options','nosniff');
  const path=req.url.split('?')[0];
+ if(path==='/sw.js'&&req.method==='GET'){res.setHeader('Content-Type','application/javascript');return res.end(sw)}
+ if(path==='/api/push'&&['GET','POST'].includes(req.method)){const actor=sessions.get(req,process.env.ENGINE_API_KEY,process.env.ENGINE_ACCOUNTS);if(actor?.name!=='Randy'||actor.role!=='admin'||req.method==='POST'&&!sameOrigin(req)){res.writeHead(403);return res.end('{}')}if(req.method==='GET')return res.end(JSON.stringify({enabled:push.enabled,publicKey:push.publicKey}));if(!push.enabled){res.writeHead(503);return res.end('{}')}try{let size=0;const chunks=[];for await(const c of req){size+=c.length;if(size>4096){res.writeHead(413);return res.end('{}')}chunks.push(c)}const b=JSON.parse(Buffer.concat(chunks));const ok=b.action==='unsubscribe'?push.unsubscribe(actor,b.endpoint):push.subscribe(actor,b);res.writeHead(ok?200:400);return res.end(JSON.stringify({ok}))}catch{res.writeHead(400);return res.end('{}')}}
  if(req.method==='GET'&&['/premium.css','/premium.js'].includes(path)){res.setHeader('Content-Type',path.endsWith('.css')?'text/css; charset=utf-8':'application/javascript; charset=utf-8');return res.end(path.endsWith('.css')?premiumCss:premiumJs);}
  if(path==='/app'&&req.method==='GET'){res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://itunes.apple.com; img-src https://*.mzstatic.com; frame-src 'self'; media-src https://cast.accessweb.be:3245; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");return res.end(appHtml);}
  if(['/control','/chat','/radio','/accounts'].includes(path)&&req.method==='GET'){
