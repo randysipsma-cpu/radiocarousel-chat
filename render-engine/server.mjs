@@ -21,20 +21,20 @@ const server=http.createServer(async (req,res)=>{
  res.setHeader('Referrer-Policy','no-referrer');
  return res.end(controlHtml);
  }
- if(req.method!=='GET'&&!(req.method==='POST'&&path==='/api/private/send')){res.writeHead(405,{'Allow':'GET'});return res.end(JSON.stringify({error:'Method not allowed'}));}
- if(['/api/private/status','/api/private/events','/api/private/users','/api/private/send'].includes(path)){
+ if(req.method!=='GET'&&!(req.method==='POST'&&['/api/private/send','/api/private/nick'].includes(path))){res.writeHead(405,{'Allow':'GET'});return res.end(JSON.stringify({error:'Method not allowed'}));}
+ if(['/api/private/status','/api/private/events','/api/private/users','/api/private/send','/api/private/nick'].includes(path)){
  const key=process.env.ENGINE_API_KEY;
  if(!key||key.length<32){res.writeHead(503);return res.end(JSON.stringify({error:'API not configured'}));}
  if(!timingSafeEqual(digest(req.headers.authorization||''),digest('Bearer '+key))){res.writeHead(401);return res.end(JSON.stringify({error:'Unauthorized'}));}
- if(path==='/api/private/send'){
+ if(['/api/private/send','/api/private/nick'].includes(path)){
  if(req.method!=='POST'){res.writeHead(405,{'Allow':'POST'});return res.end(JSON.stringify({error:'Method not allowed'}));}
- if(process.env.IRC_SEND_ENABLED!=='true'){res.writeHead(403);return res.end(JSON.stringify({error:'Sending disabled'}));}
+ if(path==='/api/private/send'&&process.env.IRC_SEND_ENABLED!=='true'){res.writeHead(403);return res.end(JSON.stringify({error:'Sending disabled'}));}
  if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')){res.writeHead(415);return res.end(JSON.stringify({error:'JSON required'}));}
  try{
  let size=0;const chunks=[];
  for await(const chunk of req){size+=chunk.length;if(size>2048){res.writeHead(413);res.end(JSON.stringify({error:'Body too large'}));return;}chunks.push(chunk);}
  const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
- const result=gateway.sendMessage(body?.message);
+ const result=path==='/api/private/nick'?gateway.changeNick(body?.nick):gateway.sendMessage(body?.message);
  res.writeHead(result.status);return res.end(JSON.stringify(result));
  }catch{if(!res.headersSent)res.writeHead(400);return res.end(JSON.stringify({error:'Invalid request'}));}
  }
