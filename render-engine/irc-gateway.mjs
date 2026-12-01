@@ -4,6 +4,7 @@ export function startGateway(){
  const host='irc.chattersnet.nl', channel='#radiocarousel', nick='RCtest21';
  let state='connecting', attempts=0, lastError=null, received=0, users=new Set(), pending=null, retry=null, socket, stopped=false;
  const epoch=randomUUID(), events=[], seen=new Set();
+ let lastSend=0;
  let seq=0, lastConnected=null, lastDisconnected=null, lastMessage=null, reconnects=0;
  function record(type,nick,text='',messageId=''){
  if(messageId&&seen.has(messageId))return false;
@@ -52,5 +53,12 @@ export function startGateway(){
  s.once('close',()=>{clearTimeout(deadline);users.clear();pending=null;if(stopped)return;state='reconnecting';lastDisconnected=new Date().toISOString();reconnects++;attempts++;const delay=Math.min(300000,5000*2**Math.min(attempts-1,6));console.log('IRC_GATEWAY_RECONNECT '+JSON.stringify({error:lastError,delay}));retry=setTimeout(connect,delay);});
  }
  connect();
- return {events:(after=0)=>({epoch,oldest:events[0]?.seq??seq+1,latest:seq,events:events.filter(e=>e.seq>after)}),status:()=>({lastConnected,lastDisconnected,lastMessage,reconnects,bufferSize:events.length,state,channel,nick,received,userCount:users.size,users:[...users].sort(),lastError,attempts}),stop:()=>{stopped=true;clearTimeout(retry);socket?.destroy();state='stopped';}};
+ return {sendMessage:(message)=>{
+ if(process.env.IRC_SEND_ENABLED!=='true')return {ok:false,status:403,error:'Sending disabled'};
+ if(typeof message!=='string'||!message.trim()||/[\x00-\x1f\x7f]/.test(message)||Buffer.byteLength(message)>350)return {ok:false,status:400,error:'Invalid message'};
+ if(state!=='joined'||!socket||socket.destroyed||!socket.writable)return {ok:false,status:503,error:'IRC unavailable'};
+ if(Date.now()-lastSend<3000)return {ok:false,status:429,error:'Rate limit'};
+ if(socket.writableLength>4096)return {ok:false,status:503,error:'IRC busy'};
+ lastSend=Date.now();socket.write('PRIVMSG '+channel+' :'+message+'\r\n');return {ok:true,status:202};
+ },events:(after=0)=>({epoch,oldest:events[0]?.seq??seq+1,latest:seq,events:events.filter(e=>e.seq>after)}),status:()=>({lastConnected,lastDisconnected,lastMessage,reconnects,bufferSize:events.length,state,channel,nick,received,userCount:users.size,users:[...users].sort(),lastError,attempts}),stop:()=>{stopped=true;clearTimeout(retry);socket?.destroy();state='stopped';}};
 }
