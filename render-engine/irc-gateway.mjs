@@ -4,7 +4,7 @@ export function startGateway(){
  const host='irc.chattersnet.nl', channel='#radiocarousel', nick='RCtest21';
  let state='connecting', attempts=0, lastError=null, received=0, users=new Set(), pending=null, retry=null, socket, stopped=false;
  const epoch=randomUUID(), events=[], seen=new Set();
- let lastSend=0;
+ let lastSend=0, sent=0;
  let seq=0, lastConnected=null, lastDisconnected=null, lastMessage=null, reconnects=0;
  function record(type,nick,text='',messageId=''){
  if(messageId&&seen.has(messageId))return false;
@@ -59,6 +59,6 @@ export function startGateway(){
  if(state!=='joined'||!socket||socket.destroyed||!socket.writable)return {ok:false,status:503,error:'IRC unavailable'};
  if(Date.now()-lastSend<3000)return {ok:false,status:429,error:'Rate limit'};
  if(socket.writableLength>4096)return {ok:false,status:503,error:'IRC busy'};
- lastSend=Date.now();socket.write('PRIVMSG '+channel+' :'+message+'\r\n');return {ok:true,status:202};
- },events:(after=0)=>({epoch,oldest:events[0]?.seq??seq+1,latest:seq,events:events.filter(e=>e.seq>after)}),status:()=>({lastConnected,lastDisconnected,lastMessage,reconnects,bufferSize:events.length,state,channel,nick,received,userCount:users.size,users:[...users].sort(),lastError,attempts}),stop:()=>{stopped=true;clearTimeout(retry);socket?.destroy();state='stopped';}};
+ lastSend=Date.now();socket.write('PRIVMSG '+channel+' :'+message+'\r\n');sent++;return {ok:true,status:202};
+ },events:(after=0)=>({epoch,oldest:events[0]?.seq??seq+1,latest:seq,events:events.filter(e=>e.seq>after)}),status:()=>({sent,lastConnected,lastDisconnected,lastMessage,reconnects,bufferSize:events.length,state,channel,nick,received,userCount:users.size,users:[...users].sort(),lastError,attempts}),stop:()=>{stopped=true;clearTimeout(retry);socket?.destroy();state='stopped';}};
 }
