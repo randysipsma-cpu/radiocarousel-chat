@@ -17,6 +17,7 @@ export function startGateway(profile={}){
  const roles=new Map();
  function touch(){clearTimeout(awayTimer);if(away&&socket?.writable){socket.write('AWAY\r\n');away=false;}if(awayMinutes>=1&&awayMinutes<=1440)awayTimer=setTimeout(()=>{if(state==='joined'&&socket?.writable){socket.write('AWAY :Automatisch afwezig\r\n');away=true;}},awayMinutes*60000);}
 
+ let topic='';
  let seq=0, lastConnected=null, lastDisconnected=null, lastMessage=null, reconnects=0;
  function record(type,nick,text='',messageId=''){
  if(messageId&&seen.has(messageId))return false;
@@ -30,7 +31,7 @@ export function startGateway(profile={}){
  const remove=n=>{roles.delete(n);for(const u of users)if(same(u,n))users.delete(u);if(pending)for(const u of pending)if(same(u,n))pending.delete(u);};
  function connect(){
  if(stopped)return;
- state='connecting'; nickServState=nsPassword?(nsValid?'waiting':'invalid_configuration'):'disabled'; users.clear();roles.clear();pending=null;
+ topic='';state='connecting'; nickServState=nsPassword?(nsValid?'waiting':'invalid_configuration'):'disabled'; users.clear();roles.clear();pending=null;
  let buffer='', registered=false, joined=false;
  socket=tls.connect({host,port:6697,servername:host,rejectUnauthorized:true});
  const s=socket;
@@ -52,6 +53,8 @@ export function startGateway(profile={}){
  const [,prefix,cmd,rest='']=m;const args=rest.split(' ');const who=(prefix||'').split('!')[0];
  if(cmd==='001'&&!registered){registered=true;if(nsValid&&!fallbackUsed){send('PRIVMSG NickServ :IDENTIFY '+(nsAccount?nsAccount+' ':'')+nsPassword);nickServState='submitted_unverified';}send('JOIN '+channel);}
  if(cmd==='JOIN'&&same(args[0].replace(/^:/,''),channel)){users.add(who);if(joined)record('join',who);if(pending)pending.add(who);if(same(who,nick)){joined=true;lastConnected=new Date().toISOString();state='joined';attempts=0;lastError=null;clearTimeout(deadline);touch();console.log('IRC_GATEWAY_JOINED '+channel);}}
+ if(cmd==='332'&&same(args[1],channel)||cmd==='TOPIC'&&same(args[0],channel)){const pos=rest.indexOf(' :');topic=pos<0?'':rest.slice(pos+2).slice(0,2048);}
+ if(cmd==='331'&&same(args[1],channel))topic='';
  if(cmd==='353'&&same(args[2],channel)){pending??=new Set();for(const n of rest.split(' :').slice(1).join(' :').split(' ')){const clean=n.replace(/^[@+%&~]+/,'');if(clean&&pending.size<5000){pending.add(clean);roles.set(clean,n.slice(0,n.length-clean.length));}}}
  if(cmd==='366'&&same(args[1],channel)&&pending){users=pending;pending=null;}
  if(cmd==='PART'&&same(args[0],channel)||cmd==='QUIT'){if([...users,...(pending||[])].some(u=>same(u,who)))record(cmd.toLowerCase(),who);remove(who);if(same(who,nick))s.destroy();}
@@ -65,7 +68,7 @@ export function startGateway(profile={}){
  }
  });
  s.on('error',e=>{lastError=e.code||'socket_error';});
- s.once('close',()=>{clearTimeout(deadline);clearTimeout(nickTimer);clearTimeout(awayTimer);away=false;requestedNick=null;users.clear();pending=null;if(stopped)return;state='reconnecting';lastDisconnected=new Date().toISOString();reconnects++;attempts++;const delay=Math.min(300000,5000*2**Math.min(attempts-1,6));console.log('IRC_GATEWAY_RECONNECT '+JSON.stringify({error:lastError,delay}));retry=setTimeout(connect,delay);});
+ s.once('close',()=>{clearTimeout(deadline);clearTimeout(nickTimer);clearTimeout(awayTimer);away=false;requestedNick=null;users.clear();pending=null;topic='';if(stopped)return;state='reconnecting';lastDisconnected=new Date().toISOString();reconnects++;attempts++;const delay=Math.min(300000,5000*2**Math.min(attempts-1,6));console.log('IRC_GATEWAY_RECONNECT '+JSON.stringify({error:lastError,delay}));retry=setTimeout(connect,delay);});
  }
  connect();
  return {changeNick:(value)=>{
@@ -82,5 +85,5 @@ export function startGateway(profile={}){
  if(Date.now()-lastSend<3000)return {ok:false,status:429,error:'Rate limit'};
  if(socket.writableLength>4096)return {ok:false,status:503,error:'IRC busy'};
  lastSend=Date.now();touch();socket.write('PRIVMSG '+target+' :'+message+'\r\n');sent++;return {ok:true,status:202};
- },events:(after=0)=>({epoch,oldest:events[0]?.seq??seq+1,latest:seq,events:events.filter(e=>e.seq>after)}),status:()=>({sent,lastConnected,lastDisconnected,lastMessage,reconnects,bufferSize:events.length,state,host,channel,nick,away,fallbackUsed,roles:[...users].map(n=>({nick:n,prefix:roles.get(n)||''})),requestedNick,nickServState,configuredNick,received,userCount:users.size,users:[...users].sort(),lastError,attempts}),stop:()=>{stopped=true;clearTimeout(retry);clearTimeout(awayTimer);socket?.destroy();state='stopped';}};
+ },events:(after=0)=>({epoch,oldest:events[0]?.seq??seq+1,latest:seq,events:events.filter(e=>e.seq>after)}),status:()=>({topic,sent,lastConnected,lastDisconnected,lastMessage,reconnects,bufferSize:events.length,state,host,channel,nick,away,fallbackUsed,roles:[...users].map(n=>({nick:n,prefix:roles.get(n)||''})),requestedNick,nickServState,configuredNick,received,userCount:users.size,users:[...users].sort(),lastError,attempts}),stop:()=>{stopped=true;clearTimeout(retry);clearTimeout(awayTimer);socket?.destroy();state='stopped';}};
 }
