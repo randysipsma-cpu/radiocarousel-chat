@@ -14,13 +14,19 @@ const server=http.createServer((req,res)=>{
  res.setHeader('X-Content-Type-Options','nosniff');
  const path=req.url.split('?')[0];
  if(req.method!=='GET'){res.writeHead(405,{'Allow':'GET'});return res.end(JSON.stringify({error:'Method not allowed'}));}
- if(path==='/api/private/status'){
+ if(['/api/private/status','/api/private/events','/api/private/users'].includes(path)){
  const key=process.env.ENGINE_API_KEY;
  if(!key||key.length<32){res.writeHead(503);return res.end(JSON.stringify({error:'API not configured'}));}
  if(!timingSafeEqual(digest(req.headers.authorization||''),digest('Bearer '+key))){res.writeHead(401);return res.end(JSON.stringify({error:'Unauthorized'}));}
- return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.3.0',uptimeSeconds:Math.floor((Date.now()-started)/1000),irc:gateway.status(),metadata:false,ircProbe:probe}));
+ if(path==='/api/private/events'){
+ const raw=new URL(req.url,'http://localhost').searchParams.get('after')||'0';
+ if(!/^\d{1,15}$/.test(raw)){res.writeHead(400);return res.end(JSON.stringify({error:'Invalid cursor'}));}
+ return res.end(JSON.stringify(gateway.events(Number(raw))));
  }
- if(['/','/health','/api/status'].includes(path))return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.3.0',status:'online',uptimeSeconds:Math.floor((Date.now()-started)/1000),features:{health:true,irc:true,metadata:false},ircState:gateway.status().state}));
+ if(path==='/api/private/users'){const {state,channel,users,userCount}=gateway.status();return res.end(JSON.stringify({state,channel,users,userCount}));}
+ return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.4.0',uptimeSeconds:Math.floor((Date.now()-started)/1000),irc:gateway.status(),metadata:false,ircProbe:probe}));
+ }
+ if(['/','/health','/api/status'].includes(path))return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.4.0',status:'online',uptimeSeconds:Math.floor((Date.now()-started)/1000),features:{health:true,irc:true,metadata:false},ircState:gateway.status().state}));
  res.writeHead(404);res.end(JSON.stringify({error:'Not found'}));
 });
 server.requestTimeout=10000;
