@@ -8,25 +8,37 @@ const gateway=startGateway();
 process.once('SIGTERM',()=>{gateway.stop();process.exit(0);});
 let probe={status:'pending'};
 probeIRC().then(result=>{probe=result;console.log('IRC_TLS_PROBE '+JSON.stringify(result));});
-const server=http.createServer((req,res)=>{
+const server=http.createServer(async (req,res)=>{
  res.setHeader('Content-Type','application/json; charset=utf-8');
  res.setHeader('Cache-Control','no-store');
  res.setHeader('X-Content-Type-Options','nosniff');
  const path=req.url.split('?')[0];
- if(req.method!=='GET'){res.writeHead(405,{'Allow':'GET'});return res.end(JSON.stringify({error:'Method not allowed'}));}
- if(['/api/private/status','/api/private/events','/api/private/users'].includes(path)){
+ if(req.method!=='GET'&&!(req.method==='POST'&&path==='/api/private/send')){res.writeHead(405,{'Allow':'GET'});return res.end(JSON.stringify({error:'Method not allowed'}));}
+ if(['/api/private/status','/api/private/events','/api/private/users','/api/private/send'].includes(path)){
  const key=process.env.ENGINE_API_KEY;
  if(!key||key.length<32){res.writeHead(503);return res.end(JSON.stringify({error:'API not configured'}));}
  if(!timingSafeEqual(digest(req.headers.authorization||''),digest('Bearer '+key))){res.writeHead(401);return res.end(JSON.stringify({error:'Unauthorized'}));}
+ if(path==='/api/private/send'){
+ if(req.method!=='POST'){res.writeHead(405,{'Allow':'POST'});return res.end(JSON.stringify({error:'Method not allowed'}));}
+ if(process.env.IRC_SEND_ENABLED!=='true'){res.writeHead(403);return res.end(JSON.stringify({error:'Sending disabled'}));}
+ if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')){res.writeHead(415);return res.end(JSON.stringify({error:'JSON required'}));}
+ try{
+ let size=0;const chunks=[];
+ for await(const chunk of req){size+=chunk.length;if(size>2048){res.writeHead(413);res.end(JSON.stringify({error:'Body too large'}));return;}chunks.push(chunk);}
+ const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+ const result=gateway.sendMessage(body?.message);
+ res.writeHead(result.status);return res.end(JSON.stringify(result));
+ }catch{if(!res.headersSent)res.writeHead(400);return res.end(JSON.stringify({error:'Invalid request'}));}
+ }
  if(path==='/api/private/events'){
  const raw=new URL(req.url,'http://localhost').searchParams.get('after')||'0';
  if(!/^\d{1,15}$/.test(raw)){res.writeHead(400);return res.end(JSON.stringify({error:'Invalid cursor'}));}
  return res.end(JSON.stringify(gateway.events(Number(raw))));
  }
  if(path==='/api/private/users'){const {state,channel,users,userCount}=gateway.status();return res.end(JSON.stringify({state,channel,users,userCount}));}
- return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.4.0',uptimeSeconds:Math.floor((Date.now()-started)/1000),irc:gateway.status(),metadata:false,ircProbe:probe}));
+ return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.5.0',uptimeSeconds:Math.floor((Date.now()-started)/1000),irc:gateway.status(),metadata:false,ircProbe:probe}));
  }
- if(['/','/health','/api/status'].includes(path))return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.4.0',status:'online',uptimeSeconds:Math.floor((Date.now()-started)/1000),features:{health:true,irc:true,metadata:false},ircState:gateway.status().state}));
+ if(['/','/health','/api/status'].includes(path))return res.end(JSON.stringify({service:'RadioCarousel Engine',version:'1.5.0',status:'online',uptimeSeconds:Math.floor((Date.now()-started)/1000),features:{health:true,irc:true,metadata:false},ircState:gateway.status().state}));
  res.writeHead(404);res.end(JSON.stringify({error:'Not found'}));
 });
 server.requestTimeout=10000;
