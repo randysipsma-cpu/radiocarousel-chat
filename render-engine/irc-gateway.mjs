@@ -27,7 +27,7 @@ export function startGateway(profile={}){
  }
  const fold=s=>s.toLowerCase().replace(/[\[\]\\^]/g,c=>({'[':'{',']':'}','\\':'|','^':'~'})[c]);
  const same=(a,b)=>fold(a||'')===fold(b||'');
- const remove=n=>{for(const u of users)if(same(u,n))users.delete(u);if(pending)for(const u of pending)if(same(u,n))pending.delete(u);};
+ const remove=n=>{roles.delete(n);for(const u of users)if(same(u,n))users.delete(u);if(pending)for(const u of pending)if(same(u,n))pending.delete(u);};
  function connect(){
  if(stopped)return;
  state='connecting'; nickServState=nsPassword?(nsValid?'waiting':'invalid_configuration'):'disabled'; users.clear();roles.clear();pending=null;
@@ -56,7 +56,7 @@ export function startGateway(profile={}){
  if(cmd==='366'&&same(args[1],channel)&&pending){users=pending;pending=null;}
  if(cmd==='PART'&&same(args[0],channel)||cmd==='QUIT'){if([...users,...(pending||[])].some(u=>same(u,who)))record(cmd.toLowerCase(),who);remove(who);if(same(who,nick))s.destroy();}
  if(cmd==='KICK'&&same(args[0],channel)){remove(args[1]);if(same(args[1],nick)){lastError='kicked';s.destroy();}}
- if(cmd==='NICK'){if(same(who,nick)){nick=args[0].replace(/^:/,'');requestedNick=null;clearTimeout(nickTimer);lastError=null;}const present=[...users,...(pending||[])].some(u=>same(u,who));remove(who);if(present){const next=args[0].replace(/^:/,'');users.add(next);if(pending)pending.add(next);record('nick',who,next);}}
+ if(cmd==='NICK'){const nextName=args[0].replace(/^:/,'');if(roles.has(who)){roles.set(nextName,roles.get(who));roles.delete(who);}if(same(who,nick)){nick=args[0].replace(/^:/,'');requestedNick=null;clearTimeout(nickTimer);lastError=null;}const present=[...users,...(pending||[])].some(u=>same(u,who));remove(who);if(present){const next=args[0].replace(/^:/,'');users.add(next);if(pending)pending.add(next);record('nick',who,next);}}
  if(cmd==='PRIVMSG'&&joined&&same(args[0],nick)&&primary&&process.env.IRC_PRIVATE_ENABLED==='true'&&!same(who,'NickServ')){const pos=rest.indexOf(' :');if(pos>=0)record('private',who,rest.slice(pos+2),messageId);}
  if(cmd==='PRIVMSG'&&joined&&same(args[0],channel)){const pos=rest.indexOf(' :');if(pos>=0&&record('message',who,rest.slice(pos+2),messageId)){received++;lastMessage=new Date().toISOString();} }
  if(joined&&['432','433','436','437'].includes(cmd)){requestedNick=null;clearTimeout(nickTimer);lastError='Nickname rejected: '+cmd;continue;}
